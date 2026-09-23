@@ -12,9 +12,8 @@ public class Player : MonoBehaviour
     private const int MoveDeceleration = 30; // 30 meter / sec^2
     
     private const int JumpPower = 5; 
-    private const int JumpFloat = 300; // 300 ms 
-    private const int CoyoteJumpGrace = 300; // 300 ms 
-    
+    private const int CoyoteJumpGrace = 100; // 300 ms 
+    private float _lastGroundedTime;
     
     
     private Player_Input _input;
@@ -34,6 +33,19 @@ public class Player : MonoBehaviour
     private HashSet<GameObject> _groundableObjects = new HashSet<GameObject>();
     private Vector3 _groundNormal = Vector3.up;
     
+    [SerializeField] private float groundSnapDistance = 0.4f;
+    [SerializeField] private float groundSnapForce = 20f;
+    
+    private bool HasGroundBelow(out RaycastHit hit)
+    {
+        return Physics.Raycast(
+            transform.position,
+            Vector3.down,
+            out hit,
+            0.5f
+        ) && hit.normal.y >= 0.7f;
+    }
+    
     // Input events
     private Vector2 _inputDir;
     void Start()
@@ -46,10 +58,21 @@ public class Player : MonoBehaviour
     
     private void _Jump()
     {
-        // If not grounded then simply return 
-        if (!_isGrounded) return;
-        
+        var canCoyoteJump =
+            Time.time - _lastGroundedTime <= CoyoteJumpGrace / 1000f;
+
+        if (!_isGrounded && !canCoyoteJump)
+            return;
+
         _isJumping = true;
+
+        _rb.useGravity = true;
+        _lastGroundedTime = float.NegativeInfinity;
+
+        Vector3 velocity = _rb.linearVelocity;
+        velocity.y = 0f;
+        _rb.linearVelocity = velocity;
+
         _rb.AddForce(Vector3.up * JumpPower, ForceMode.Impulse);
     }
     
@@ -65,7 +88,8 @@ public class Player : MonoBehaviour
 
         // Slope momentum dampening
         float yVel = _rb.linearVelocity.y;
-        if (_isGrounded && !_isJumping && _targetVelocity == Vector3.zero && yVel > 0)
+        
+        if (!_isJumping && yVel > 0f)
         {
             yVel = 0f;
         }
@@ -86,7 +110,7 @@ public class Player : MonoBehaviour
         // This Works, but I think i cna simplify it
         Vector2 cameraForward = 
             new Vector2(camera.transform.forward.x, camera.transform.forward.z);
-        Vector3 cameraRight = 
+        Vector2 cameraRight = 
             new Vector2(camera.transform.right.x, camera.transform.right.z);
         
         cameraForward.Normalize();
@@ -120,7 +144,32 @@ public class Player : MonoBehaviour
             _Jump();
             _jumpQueued = false;
         }
-        
+        if (!_isJumping)
+        {
+            if (HasGroundBelow(out RaycastHit hit))
+            {
+                // Don't allow tiny upward velocity from terrain/seams
+                Vector3 velocity = _rb.linearVelocity;
+
+                if (velocity.y > 0f)
+                {
+                    velocity.y = 0f;
+                    _rb.linearVelocity = velocity;
+                }
+
+                // Keep attached to descending/transitioning ground
+                _rb.AddForce(Vector3.down * 20f, ForceMode.Acceleration);
+
+                _rb.useGravity = true;
+            }
+            else
+            {
+                bool inCoyoteGrace =
+                    Time.time - _lastGroundedTime <= CoyoteJumpGrace / 1000f;
+
+                _rb.useGravity = !inCoyoteGrace;
+            }
+        }
         _Move();
    
     }
@@ -132,8 +181,19 @@ public class Player : MonoBehaviour
         bool isJumpPressed = _input.Player.Jump.WasPressedThisFrame();
 
         if (isJumpPressed)
-        {
             _jumpQueued = true;
+        
+        if (_isGrounded)
+        {
+            _lastGroundedTime = Time.time;
+            _rb.useGravity = true;
+        }
+        else
+        {
+            var inCoyoteGrace = 
+                Time.time - _lastGroundedTime <= CoyoteJumpGrace / 1000f;
+            
+            _rb.useGravity = !inCoyoteGrace;
         }
         _isGrounded = _groundableObjects.Count > 0;
     }
@@ -156,6 +216,7 @@ public class Player : MonoBehaviour
         {
             if (contact.normal.y >= 0.7f)
             {
+                
                 hasValidGroundContact = true;
                 _groundNormal = contact.normal;
                 break;
