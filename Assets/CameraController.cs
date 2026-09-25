@@ -1,6 +1,7 @@
 ﻿using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Serialization;
 
 
 public class CameraController : MonoBehaviour
@@ -10,16 +11,20 @@ public class CameraController : MonoBehaviour
     private CinemachineOrbitalFollow _vcamFollow;
 
     // Higher number = higher sensitivity
-    [SerializeField] private int _mouseXSensitivity = 1; 
-    [SerializeField] private int _mouseYSensitivity = 1;
+    [SerializeField] private int mouseXSensitivity = 300; 
+    [SerializeField] private int mouseYSensitivity = 200;
     
-    [SerializeField] private int _stickXSensitivity = 1;
-    [SerializeField] private int _stickYSensitivity = 1;
+    [SerializeField] private int stickXSensitivity = 300;
+    [SerializeField] private int stickYSensitivity = 200;
+    
+    private bool IsInFocus => Application.isFocused && Cursor.lockState == CursorLockMode.Locked;
     
     private void Start()
     {
         _vcam = GetComponent<CinemachineCamera>();
         _vcamFollow = GetComponent<CinemachineOrbitalFollow>();
+
+        SetFocusState(true);
     }
     private void OnEnable()
     {
@@ -37,15 +42,22 @@ public class CameraController : MonoBehaviour
 
     private void Update()
     {
+        HandleCursorLockToggle();
         StickMoved();
+    }
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        SetFocusState(hasFocus);
     }
     
     private void MouseMoved(InputAction.CallbackContext ctx)
     {
+        if (!IsInFocus) return;
+        
         Vector2 mouseDir = ctx.ReadValue<Vector2>() / 1000f;
         
-        _vcamFollow.HorizontalAxis.Value += mouseDir.x * _mouseXSensitivity;
-        _vcamFollow.VerticalAxis.Value -= mouseDir.y *  _mouseYSensitivity;
+        _vcamFollow.HorizontalAxis.Value += mouseDir.x * mouseXSensitivity;
+        _vcamFollow.VerticalAxis.Value -= mouseDir.y *  mouseYSensitivity;
         
     }
     
@@ -55,13 +67,28 @@ public class CameraController : MonoBehaviour
 
         if (stickDir == Vector2.zero) return;
         
-        _vcamFollow.HorizontalAxis.Value += stickDir.x * _stickXSensitivity *  Time.deltaTime;
-        _vcamFollow.VerticalAxis.Value -= stickDir.y *  _stickYSensitivity *   Time.deltaTime;
+        _vcamFollow.HorizontalAxis.Value += stickDir.x * stickXSensitivity *  Time.deltaTime;
+        _vcamFollow.VerticalAxis.Value -= stickDir.y *  stickYSensitivity *   Time.deltaTime;
+    }
+    
+    private void HandleCursorLockToggle()
+    {
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            SetFocusState(false);
+        else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+            SetFocusState(true);
+    }
+
+    private void SetFocusState(bool focused)
+    {
+        Cursor.lockState = focused 
+            ? CursorLockMode.Locked 
+            : CursorLockMode.None;
+        
+        Cursor.visible = false;
+        
+        // Allows for some pretty interesting 
+        // if (_vcam)
+        //     _vcam.enabled = focused;
     }
 }
-
-
-// TODO:
-// - Variable jump
-// - Cyotoe time
-// - Wall stickyness
